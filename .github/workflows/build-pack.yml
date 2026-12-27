@@ -1,0 +1,90 @@
+name: Build Spinning Butter Crosshair 1.21.4
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow
+
+      - name: Build 1.21.4 Spinning Butter Crosshair Pack
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          from PIL import Image, ImageDraw, ImageOps
+
+          OUT = "pack"
+          hud_dir = f"{OUT}/assets/minecraft/textures/gui/sprites/hud"
+          os.makedirs(hud_dir, exist_ok=True)
+
+          with open(f"{OUT}/pack.mcmeta", "w", encoding="utf-8") as f:
+              json.dump({
+                  "pack": {
+                      "pack_format": 46,
+                      "description": "Vanilla 1.21.4 + Spinning Butter Crosshair"
+                  }
+              }, f, ensure_ascii=False, indent=2)
+
+          exts = (".webp", ".png", ".jpg", ".jpeg")
+          root_images = sorted(
+              f for f in os.listdir(".")
+              if os.path.isfile(f) and f.lower().endswith(exts)
+          )
+          preferred = [f for f in root_images if f.lower().startswith("menu.")]
+          chosen = (preferred or root_images or [None])[0]
+
+          SIZE = 15
+          FRAMES = 16
+
+          if chosen:
+              print(f"Картинка для прицела: {chosen}")
+              src = Image.open(chosen).convert("RGBA")
+              butter = ImageOps.fit(src, (SIZE, SIZE), method=Image.Resampling.LANCZOS)
+          else:
+              butter = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+              d = ImageDraw.Draw(butter)
+              d.rounded_rectangle([2, 4, 12, 10], radius=2, fill=(255, 224, 102, 255), outline=(214, 158, 46, 255))
+
+          mask = Image.new("L", (SIZE, SIZE), 0)
+          ImageDraw.Draw(mask).ellipse([0, 0, SIZE - 1, SIZE - 1], fill=255)
+          sprite = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+          sprite.paste(butter, (0, 0), mask)
+          sprite.resize((128, 128), Image.Resampling.NEAREST).save(f"{OUT}/pack.png")
+
+          strip = Image.new("RGBA", (SIZE, SIZE * FRAMES), (0, 0, 0, 0))
+          hi = sprite.resize((SIZE * 4, SIZE * 4), Image.Resampling.NEAREST)
+          for i in range(FRAMES):
+              angle = -i * (360.0 / FRAMES)
+              rot = hi.rotate(angle, resample=Image.Resampling.BICUBIC)
+              frame = rot.resize((SIZE, SIZE), Image.Resampling.BILINEAR)
+              strip.paste(frame, (0, i * SIZE), frame)
+
+          strip.save(f"{hud_dir}/crosshair.png")
+          with open(f"{hud_dir}/crosshair.png.mcmeta", "w", encoding="utf-8") as f:
+              json.dump({
+                  "animation": {
+                      "frametime": 2,
+                      "frames": list(range(FRAMES))
+                  }
+              }, f, indent=2)
+          EOF
+
+      - name: Zip resource pack
+        run: cd pack && zip -rq ../butter-crosshair-1.21.4.zip .
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Spinning Butter Crosshair 1.21.4
+          files: butter-crosshair-1.21.4.zip
